@@ -9,7 +9,11 @@ export const apiAddress = import.meta.env.VITE_API_BASE_URL ? computed({
   },
 }) : useStorage('napcatHttpApi', '');
 
-export const token = useStorage('bearerToken', '');
+export const token = import.meta.env.VITE_API_TOKEN ? computed({
+  get: () => import.meta.env.VITE_API_TOKEN,
+  set: () => {
+  },
+}) : useStorage('bearerToken', '');
 
 export const myInfo = useAsync(() => {
   if (import.meta.env.VITE_VIEWER_ONLY) return null;
