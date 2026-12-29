@@ -57,6 +57,39 @@ const getFileType = (fileName: string): Exclude<FileTypeFilter, 'all'> => {
   return 'other';
 };
 
+const buildDownloadUrl = (rawUrl: string, fileName: string) => {
+  const u = new URL(rawUrl);
+  // QQ FTN 服务器将 query 中的 '+' 视为字面量，不能用 URLSearchParams.set 编码空格
+  u.searchParams.delete('fname');
+  const existingQuery = u.searchParams.toString();
+  const fnameParam = `fname=${encodeURIComponent(fileName)}`;
+  u.search = existingQuery ? `?${existingQuery}&${fnameParam}` : `?${fnameParam}`;
+  return u.toString();
+};
+
+const copyText = async (text: string) => {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // 降级到 execCommand，兼容非安全上下文或权限受限环境
+    }
+  }
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
+  const ok = document.execCommand('copy');
+  document.body.removeChild(textarea);
+  if (!ok) {
+    throw new Error('复制失败');
+  }
+};
+
 export default defineComponent({
   // props: {
   // },
@@ -130,6 +163,36 @@ export default defineComponent({
     const previewType = ref(MediaPreviewType.None);
     const previewUrl = ref('');
 
+    const getDownloadUrl = async (file: NapcatFile) => {
+      const { url } = await napcat.getFileUrl(groupId.value, file.file_id);
+      return buildDownloadUrl(url, file.file_name);
+    };
+
+    const copyDownloadUrl = async (file: NapcatFile) => {
+      try {
+        const urlPromise = getDownloadUrl(file);
+        // 优先在点击的同步上下文中通过 ClipboardItem 写入 Promise，避免异步请求后丢失用户手势
+        if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+          try {
+            await navigator.clipboard.write([
+              new ClipboardItem({
+                'text/plain': urlPromise.then(url => new Blob([url], { type: 'text/plain' })),
+              }),
+            ]);
+            message.success('已复制下载链接');
+            return;
+          } catch {
+            // 复用同一个 urlPromise 降级写入，避免重复请求接口
+          }
+        }
+        const url = await urlPromise;
+        await copyText(url);
+        message.success('已复制下载链接');
+      } catch (err: any) {
+        message.error(err?.message || '复制失败');
+      }
+    };
+
     watch(() => route.params, () => {
       selectedIds.value = [];
       moveTarget.value = [];
@@ -160,16 +223,14 @@ export default defineComponent({
                 </div>
               </RouterLink>;
             const preview = previewTypes.find(it => it[1].some(ext => row.file_name.toLowerCase().endsWith(ext)));
-            return <div class="flex gap-1 items-center">
+            return <div class="flex gap-1.5 items-center">
               <div
-                class={'c-blue-7 cursor-pointer'}
+                class={'c-blue-7 cursor-pointer truncate'}
                 onClick={async () => {
-                  napcat.getFileUrl(groupId.value, row.file_id)
-                    .then(({ url }) => {
-                      const u = new URL(url);
-                      u.searchParams.set('fname', row.file_name);
+                  getDownloadUrl(row)
+                    .then((downloadUrl) => {
                       const a = document.createElement('a');
-                      a.href = u.toString();
+                      a.href = downloadUrl;
                       a.download = row.file_name;
                       a.click();
                     })
@@ -180,8 +241,14 @@ export default defineComponent({
               >
                 {row.file_name}
               </div>
+              <div
+                class={'i-icon-park-outline:copy-link c-gray-5 hover:c-blue-7 cursor-pointer shrink-0'}
+                title="复制下载链接"
+                onClick={() => copyDownloadUrl(row)}
+              />
               {preview && <div
-                class={'i-icon-park-outline:preview-open c-gray-5'}
+                class={'i-icon-park-outline:preview-open c-gray-5 hover:c-blue-7 cursor-pointer shrink-0'}
+                title="预览"
                 onClick={async () => {
                   napcat.getFileUrl(groupId.value, row.file_id)
                     .then(({ url }) => {
