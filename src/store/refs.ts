@@ -15,5 +15,7 @@ export const myInfo = useAsync(() => {
   if (import.meta.env.VITE_VIEWER_ONLY) return null;
   if (!apiAddress.value)
     return null;
+  // 显式读取 token，确保切换令牌时必定重新拉取登录信息
+  void token.value;
   return napcat.getMe();
 });

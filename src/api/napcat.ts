@@ -2,14 +2,18 @@ import { apiAddress, token } from '@/store/refs';
 import { NapcatFile, NapcatFolder } from '@/types';
 
 const baseFetch = async (action: string, params: any = {}) => {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  };
+  // 仅在设置了令牌时发送 Authorization，避免无密码模式下触发 CORS 或鉴权异常
+  if (token.value) {
+    headers.Authorization = `Bearer ${token.value}`;
+  }
   const req = await fetch(apiAddress.value + '/' + action, {
     method: 'POST',
     body: JSON.stringify(params),
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: token.value && `Bearer ${token.value}`,
-    },
+    headers,
   });
   if (req.status === 401 || req.status === 403) {
     throw new Error('无权限');
